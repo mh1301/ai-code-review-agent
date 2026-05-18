@@ -19,7 +19,7 @@ app = Flask(__name__)
 GITHUB_TOKEN = open(os.path.expanduser('~/.github_token')).read().strip()
 LLM_API_URL = "http://43.153.206.68:20128/v1/chat/completions"
 LLM_API_KEY = open(os.path.expanduser('~/.llm_api_key')).read().strip() if os.path.exists(os.path.expanduser('~/.llm_api_key')) else "sk-placeholder"
-LLM_MODEL = "salome"
+LLM_MODEL = "kr/claude-sonnet-4.6"
 WEBHOOK_SECRET = open(os.path.expanduser('~/.webhook_secret')).read().strip() if os.path.exists(os.path.expanduser('~/.webhook_secret')) else ""
 
 GITHUB_API = "https://api.github.com"
@@ -31,20 +31,20 @@ HEADERS = {
 REVIEW_PROMPT = """You are an expert code reviewer. Analyze the following code diff and provide a thorough review.
 
 For each issue found, respond in JSON format:
-{
+{{
   "summary": "Brief overall assessment",
   "issues": [
-    {
+    {{
       "file": "path/to/file",
       "line": <line_number>,
       "severity": "critical|warning|suggestion",
       "category": "bug|security|performance|style|logic",
       "message": "Description of the issue and how to fix it"
-    }
+    }}
   ],
   "score": <0-100>,
   "approved": true/false
-}
+}}
 
 Focus on:
 1. Bugs and logic errors
@@ -107,6 +107,7 @@ def analyze_code(diff):
         ],
         "temperature": 0.1,
         "max_tokens": 2000,
+        "stream": False,
     }
     
     try:
@@ -176,7 +177,12 @@ def post_review(owner, repo, pr_number, analysis, commit_sha):
     url = f"{GITHUB_API}/repos/{owner}/{repo}/pulls/{pr_number}/reviews"
     r = requests.post(url, json=review_data, headers=HEADERS, timeout=30)
     
-    print(f"Review posted: {r.status_code} - {event} ({len(comments)} inline comments)")
+    # Fallback: can't request changes on own PR
+    if r.status_code == 422 and event == "REQUEST_CHANGES":
+        review_data["event"] = "COMMENT"
+        r = requests.post(url, json=review_data, headers=HEADERS, timeout=30)
+    
+    print(f"Review posted: {r.status_code} - {review_data['event']} ({len(comments)} inline comments)")
     return r.status_code == 200
 
 
